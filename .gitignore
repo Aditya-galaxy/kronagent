@@ -57,3 +57,9 @@ dist/
 
 # Injection red-team answers from the live model (run_injection_eval.py --live)
 kronagent_injection_cache.json
+
+# Screen recordings and other local media. Nothing of this kind is tracked, and a
+# stray `git add -A` should not be able to put one into a public repository.
+*.mov
+*.mp4
+*.m4v
