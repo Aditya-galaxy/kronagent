@@ -174,8 +174,26 @@ def _credential_resources(akd: AccessKey) -> list[ResourceRef]:
     return out
 
 
+def _pascal_keys(obj: Any) -> Any:
+    """GuardDuty findings in the API's own casing.
+
+    The same finding arrives in two spellings. boto3's GetFindings (the polling
+    path) returns PascalCase member names: Type, Resource.ResourceType. An
+    EventBridge event, which is what the in-account stack's queue receives,
+    carries the wire format in camelCase: type, resource.resourceType. Reading
+    only one spelling means every finding from the other path fails validation
+    and is dropped. Keys are normalised here, once, so the model below is the
+    only place field names are spelled."""
+    if isinstance(obj, dict):
+        return {(k[:1].upper() + k[1:] if isinstance(k, str) else k): _pascal_keys(v)
+                for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_pascal_keys(v) for v in obj]
+    return obj
+
+
 def normalize_guardduty(payload: dict) -> Finding:
-    gd = GuardDutyFinding.model_validate(payload)
+    gd = GuardDutyFinding.model_validate(_pascal_keys(payload))
     resources: list[ResourceRef] = []
     res = gd.Resource
     rtype = (res.ResourceType or "").lower()

@@ -212,3 +212,85 @@ async def test_receive_errors_do_not_kill_the_loop() -> None:
     await _run_briefly(src, queue)
 
     assert queue.qsize() == 1  # recovered after the transient failure
+
+
+# A GuardDuty finding exactly as EventBridge delivers it: the envelope's own
+# keys are hyphenated or lower case, and the finding under "detail" uses the
+# API's camelCase wire format, not boto3's PascalCase. This is what the
+# in-account stack's queue receives.
+EVENTBRIDGE_GUARDDUTY = {
+    "version": "0",
+    "id": "c8c4daa7-a20c-2f03-0070-b7393dd542ad",
+    "detail-type": "GuardDuty Finding",
+    "source": "aws.guardduty",
+    "account": "123456789012",
+    "time": "2026-12-21T10:00:00Z",
+    "region": "us-east-1",
+    "resources": [],
+    "detail": {
+        "schemaVersion": "2.0",
+        "accountId": "123456789012",
+        "region": "us-east-1",
+        "partition": "aws",
+        "id": "eb-camel-0001",
+        "arn": "arn:aws:guardduty:us-east-1:123456789012:detector/d/finding/eb-camel-0001",
+        "type": "UnauthorizedAccess:IAMUser/InstanceCredentialExfiltration.OutsideAWS",
+        "resource": {
+            "resourceType": "AccessKey",
+            "accessKeyDetails": {
+                "accessKeyId": "ASIAEVENTBRIDGE0001",
+                "principalId": "AROAEXAMPLE:i-0abc",
+                "userName": "app-instance-role",
+                "userType": "AssumedRole",
+            },
+        },
+        "service": {
+            "serviceName": "guardduty",
+            "action": {
+                "actionType": "AWS_API_CALL",
+                "awsApiCallAction": {
+                    "api": "ListBuckets",
+                    "callerType": "Remote IP",
+                    "remoteIpDetails": {"ipAddressV4": "198.51.100.23"},
+                },
+            },
+            "count": 3,
+        },
+        "severity": 8,
+        "createdAt": "2026-12-21T09:58:00.000Z",
+        "updatedAt": "2026-12-21T09:59:00.000Z",
+        "title": "Credentials for an EC2 instance role used from outside AWS.",
+        "description": "Credentials created exclusively for an EC2 instance were used from an external IP.",
+    },
+}
+
+
+def test_an_eventbridge_finding_in_camel_case_normalizes() -> None:
+    """The in-account stack receives findings this way. Reading only boto3's
+    PascalCase spelling dropped every one of them."""
+    finding = SqsFindingSource._unwrap(json.dumps(EVENTBRIDGE_GUARDDUTY), normalize_guardduty)
+    assert finding is not None
+    assert finding.finding_id == "eb-camel-0001"
+    assert finding.finding_type.startswith("UnauthorizedAccess:IAMUser/InstanceCredentialExfiltration")
+    assert finding.severity == 8
+    assert finding.remote_ip == "198.51.100.23"
+    assert {(r.kind, r.id) for r in finding.resources} == {
+        ("aws.sts.temporary_credentials", "ASIAEVENTBRIDGE0001"),
+        ("aws.iam.role", "app-instance-role"),
+    }
+    # The original payload is kept as it arrived, for the audit record.
+    assert finding.raw["resource"]["resourceType"] == "AccessKey"
+
+
+def _camel(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {k[:1].lower() + k[1:]: _camel(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_camel(v) for v in obj]
+    return obj
+
+
+def test_both_spellings_of_every_sample_normalize_the_same(guardduty_findings) -> None:
+    for raw in guardduty_findings:
+        pascal, camel = normalize_guardduty(raw), normalize_guardduty(_camel(raw))
+        assert pascal.model_dump(exclude={"raw"}) == camel.model_dump(exclude={"raw"})
