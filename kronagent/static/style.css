@@ -1145,3 +1145,44 @@ code {
     .main-content { padding: 0 16px 32px; overflow: visible; }
     .request-card-header { flex-direction: column; }
 }
+
+/* Classes for what used to be inline style attributes. The console's CSP has
+   no 'unsafe-inline' for styles, which blocks style="" in served HTML and in
+   markup set through innerHTML alike. Setting element.style from app.js is
+   CSSOM, which CSP does not restrict, so the show/hide toggles stay there. */
+.is-hidden { display: none; }
+
+.api-box .api-calls {
+    margin: 8px 0 0 16px;
+    font-size: 13px;
+    font-family: var(--font-code);
+    color: var(--accent-cyan);
+}
+.api-box .api-rollback {
+    font-size: 12px;
+    margin-top: 8px;
+    color: var(--text-muted);
+}
+
+.audit-table td.audit-ts {
+    font-family: var(--font-code);
+    font-size: 12px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+.severity-badge.audit-stage {
+    text-transform: uppercase;
+    font-size: 11px;
+}
+.audit-table td.audit-payload {
+    font-size: 13px;
+    color: var(--text-secondary);
+    max-width: 500px;
+    overflow-wrap: break-word;
+}
+.audit-table td.audit-payload pre {
+    font-family: var(--font-code);
+    background: none;
+    padding: 0;
+    overflow-x: auto;
+}
