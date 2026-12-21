@@ -119,7 +119,7 @@
                     <!-- Oversight health. Shown above the queue on purpose:
                          the person about to approve something is exactly who
                          needs to know the queue has stopped refusing things. -->
-                    <div id="oversight-banner" style="display:none"></div>
+                    <div id="oversight-banner" class="is-hidden"></div>
                     <div class="empty-state" id="queue-empty-state">
                         All caught up. No pending containment actions require human approval.
                     </div>
@@ -262,7 +262,7 @@
                     <label for="auth-token">Security Token / Password</label>
                     <input type="password" id="auth-token" placeholder="OIDC JWT or local password token..." required>
                 </div>
-                <div class="form-group" id="modal-owner-group" style="display:none;">
+                <div class="form-group is-hidden" id="modal-owner-group">
                     <label for="auth-owner" id="modal-owner-label">New Owner</label>
                     <input type="text" id="auth-owner" placeholder="Operator who becomes accountable for this entry...">
                     <p class="field-note" id="modal-owner-note">

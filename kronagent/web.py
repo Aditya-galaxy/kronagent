@@ -74,6 +74,37 @@ async def refuse_writes_in_demo(request: Request, call_next):
     if settings.demo and request.method not in ("GET", "HEAD", "OPTIONS"):
         return JSONResponse(status_code=403, content={"detail": _DEMO_REFUSAL})
     return await call_next(request)
+
+
+# The console renders attacker-influenced strings (resource ids, detector
+# fields, model prose) and holds the operator's APPROVE/PROMOTE token in
+# sessionStorage. Escaping is the first line; this is the second, so that one
+# missed escape is a rendering bug rather than script execution. It is strict
+# because nothing in the console needs it loosened: app.js attaches every
+# handler with addEventListener, and style.css carries every style, so there is
+# no 'unsafe-inline' for scripts or styles. Changing element.style from app.js
+# is CSSOM, which style-src does not govern.
+CONSOLE_CSP = "; ".join((
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self'",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+))
+
+
+@app.middleware("http")
+async def content_security_policy(request: Request, call_next):
+    """Attach the console CSP to every response: the page, its static assets,
+    the API, and the demo refusal above (registered later, so it runs outside
+    that middleware). A response that already set its own policy keeps it."""
+    response = await call_next(request)
+    response.headers.setdefault("Content-Security-Policy", CONSOLE_CSP)
+    return response
 approval_store = ApprovalStore(settings.approval_store_path)
 allowlist_store = AllowlistStore(settings.allowlist_store_path)
 audit_log = AuditLog(settings.audit_log_path)

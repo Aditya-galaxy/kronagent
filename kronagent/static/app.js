@@ -375,17 +375,17 @@ document.addEventListener("DOMContentLoaded", () => {
                         
                         <div class="api-box">
                             <strong>Planned containment API operations:</strong>
-                            <ul style="margin: 8px 0 0 16px; font-size:13px; font-family:var(--font-code); color:var(--accent-cyan);">
+                            <ul class="api-calls">
                                 ${plannedCalls}
                             </ul>
-                            <p style="font-size:12px; margin-top:8px; color:var(--text-muted);">
+                            <p class="api-rollback">
                                 <strong>Rollback logic:</strong> ${req.rollback_hint || "N/A"}
                             </p>
                         </div>
                     </div>
                     <div class="request-actions">
-                        <button class="btn btn-primary" onclick="openApprovalModal('${req.request_id}', 'approve')">Approve Action</button>
-                        <button class="btn btn-danger" onclick="openApprovalModal('${req.request_id}', 'deny')">Deny / Discard</button>
+                        <button class="btn btn-primary" data-approval-id="${req.request_id}" data-action="approve">Approve Action</button>
+                        <button class="btn btn-danger" data-approval-id="${req.request_id}" data-action="deny">Deny / Discard</button>
                     </div>
                 </div>
             `;
@@ -478,10 +478,10 @@ document.addEventListener("DOMContentLoaded", () => {
         elements.auditBody.innerHTML = filtered.map(event => {
             return h`
                 <tr>
-                    <td style="font-family:var(--font-code); font-size:12px; color:var(--text-secondary); white-space:nowrap;">${formatTime(event.ts)}</td>
+                    <td class="audit-ts">${formatTime(event.ts)}</td>
                     <td><code>${event.finding_id}</code></td>
-                    <td><span class="severity-badge ${event.stage === 'error' ? 'critical' : 'medium'}" style="text-transform:uppercase; font-size:11px;">${event.stage}</span></td>
-                    <td style="font-size:13px; color:var(--text-secondary); max-width: 500px; overflow-wrap: break-word;"><pre style="font-family:var(--font-code); background:none; padding:0; overflow-x:auto;">${JSON.stringify(event.payload, null, 2)}</pre></td>
+                    <td><span class="severity-badge audit-stage ${event.stage === 'error' ? 'critical' : 'medium'}">${event.stage}</span></td>
+                    <td class="audit-payload"><pre>${JSON.stringify(event.payload, null, 2)}</pre></td>
                 </tr>
             `;
         }).join("");
@@ -600,16 +600,17 @@ document.addEventListener("DOMContentLoaded", () => {
                     <td>${expiryCell(entry)}</td>
                     <td>${firedCell(entry)}</td>
                     <td class="governance-actions">
-                        <button class="btn btn-primary btn-small" onclick="openAllowlistModal('${ac}', 'promote')">${entry.expired ? "Renew" : "Extend"}</button>
-                        <button class="btn btn-secondary btn-small" onclick="openAllowlistModal('${ac}', 'reassign')">Reassign</button>
-                        <button class="btn btn-danger btn-small" onclick="openAllowlistModal('${ac}', 'demote')">Demote</button>
+                        <button class="btn btn-primary btn-small" data-action-class="${ac}" data-action="promote">${entry.expired ? "Renew" : "Extend"}</button>
+                        <button class="btn btn-secondary btn-small" data-action-class="${ac}" data-action="reassign">Reassign</button>
+                        <button class="btn btn-danger btn-small" data-action-class="${ac}" data-action="demote">Demote</button>
                     </td>
                 </tr>
             `;
         }).join("");
     };
 
-    // Modal Actions (Exposed to window so HTML onclick attributes can invoke them)
+    // Modal actions. Plain closures, not globals: the buttons that open these
+    // carry data attributes, and the delegated listeners below read them.
     const resetAuthModal = () => {
         elements.authOperatorId.value = "";
         elements.authToken.value = "";
@@ -623,7 +624,7 @@ document.addEventListener("DOMContentLoaded", () => {
         elements.authReason.required = true;
     };
 
-    window.openApprovalModal = (requestId, type) => {
+    const openApprovalModal = (requestId, type) => {
         resetAuthModal();
         elements.modalActionTitle.textContent = type === "approve" ? "Authorize Action Execution" : "Reject Action Request";
         elements.modalTargetId.value = requestId;
@@ -638,7 +639,7 @@ document.addEventListener("DOMContentLoaded", () => {
         reassign: "Reassign Ownership"
     };
 
-    window.openAllowlistModal = (actionClass, type) => {
+    const openAllowlistModal = (actionClass, type) => {
         resetAuthModal();
         elements.modalActionTitle.textContent = ALLOWLIST_MODAL_TITLES[type] || "Authorize Action";
         elements.modalTargetId.value = "_governance";
@@ -660,6 +661,25 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         elements.authModal.classList.add("active");
     };
+
+    // Delegated listeners for buttons rendered into innerHTML. Inline onclick
+    // attributes did this before, and they forced the console's CSP to allow
+    // 'unsafe-inline' scripts, the one directive that turns a missed escape
+    // back into script execution. They were also an injection point of their
+    // own: the id went into a JS string inside an HTML attribute, where the
+    // HTML escape of a quote decodes straight back to a quote before the
+    // handler is parsed. A data attribute is only ever data.
+    elements.queueList.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-approval-id]");
+        if (!btn || !elements.queueList.contains(btn)) return;
+        openApprovalModal(btn.dataset.approvalId, btn.dataset.action);
+    });
+
+    elements.allowlistBody.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-action-class]");
+        if (!btn || !elements.allowlistBody.contains(btn)) return;
+        openAllowlistModal(btn.dataset.actionClass, btn.dataset.action);
+    });
 
     // Navigation switching
     elements.navItems.forEach(item => {
