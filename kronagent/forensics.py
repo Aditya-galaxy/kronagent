@@ -166,6 +166,56 @@ def _plan_aws_evidence(finding: Finding) -> list[EvidenceItem]:
                 description=f"Every CloudTrail call made with access key {r.id}.",
                 collection_calls=[f"cloudtrail.lookup_events(LookupAttributes=[AccessKeyId='{r.id}'])"],
             ))
+        elif r.kind == "aws.s3.bucket":
+            items.append(EvidenceItem(
+                kind="aws.s3.bucket.state", target=r.id, read_only=True,
+                description=f"Bucket {r.id}'s access configuration as it stood during the incident.",
+                collection_calls=[f"s3.get_bucket_policy(Bucket='{r.id}')",
+                                  f"s3.get_bucket_acl(Bucket='{r.id}')",
+                                  f"s3.get_public_access_block(Bucket='{r.id}')",
+                                  f"s3.get_bucket_versioning(Bucket='{r.id}')"],
+            ))
+            items.append(EvidenceItem(
+                kind="aws.cloudtrail.history", target=r.id, read_only=True,
+                description=f"CloudTrail events naming bucket {r.id} (object-level data events only if they were enabled).",
+                collection_calls=[f"cloudtrail.lookup_events(LookupAttributes=[ResourceName='{r.id}'])"],
+            ))
+        elif r.kind == "aws.eks.workload":
+            cluster = r.attributes.get("cluster", "")
+            ns, name = r.attributes.get("namespace", "default"), r.attributes.get("name", r.id)
+            items.append(EvidenceItem(
+                kind="aws.eks.workload.state", target=r.id, read_only=True,
+                description=f"The live manifest and logs of {ns}/{name} in cluster {cluster or 'unknown'}.",
+                collection_calls=[f"kubectl get {r.attributes.get('workload_type', 'pod').lower() or 'pod'} {name} -n {ns} -o yaml",
+                                  f"kubectl logs {name} -n {ns} --all-containers --timestamps"],
+            ))
+        elif r.kind in ("aws.eks.cluster", "aws.eks.user"):
+            cluster = r.id if r.kind == "aws.eks.cluster" else r.attributes.get("cluster", "")
+            items.append(EvidenceItem(
+                kind="aws.eks.audit_log", target=r.id, read_only=True,
+                description=f"Kubernetes audit log entries for {r.id} (EKS control-plane logging must be on).",
+                collection_calls=[f"logs.start_query(logGroupName='/aws/eks/{cluster}/cluster', "
+                                  f"queryString='fields @timestamp, verb, objectRef.resource, user.username "
+                                  f"| filter @logStream like /kube-apiserver-audit/')"],
+            ))
+        elif r.kind in ("aws.ecs.task", "aws.ecs.cluster"):
+            cluster = r.attributes.get("cluster", "") if r.kind == "aws.ecs.task" else r.id
+            calls = [f"ecs.describe_tasks(cluster='{cluster}', tasks=['{r.id}'])"] if r.kind == "aws.ecs.task" else []
+            if r.attributes.get("task_definition"):
+                calls.append(f"ecs.describe_task_definition(taskDefinition='{r.attributes['task_definition']}')")
+            calls.append(f"ecs.describe_clusters(clusters=['{cluster}'])")
+            items.append(EvidenceItem(
+                kind="aws.ecs.task.state", target=r.id, read_only=True,
+                description="The ECS task's definition, image and role as deployed, before anyone stops it.",
+                collection_calls=calls,
+            ))
+        elif r.kind == "aws.lambda.function":
+            items.append(EvidenceItem(
+                kind="aws.lambda.function.state", target=r.id, read_only=True,
+                description=f"Function {r.id}'s configuration and a link to its deployed code, before it changes.",
+                collection_calls=[f"lambda.get_function(FunctionName='{r.id}')",
+                                  f"lambda.get_policy(FunctionName='{r.id}')"],
+            ))
         elif r.kind == "aws.iam.role":
             items.append(EvidenceItem(
                 kind="aws.iam.role.state", target=r.id, read_only=True,

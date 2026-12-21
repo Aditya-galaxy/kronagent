@@ -262,3 +262,97 @@ def test_k8s_adapter_plan_never_builds_a_k8s_client() -> None:
                ActionClass.DELETE_POD, ActionClass.SCALE_DEPLOYMENT_ZERO]:
         calls, rollback, detail = adapter.plan(make_action(provider="kubernetes", action_class=ac))
         assert calls and rollback and detail
+
+
+# --- S3, EKS, ECS, container and Lambda findings -------------------------------
+# Shaped as GuardDuty's GetFindings returns them. Each used to normalize with no
+# resources at all, so the plan could only ever be an IP block.
+
+def _gd(type_: str, resource: dict, action: dict | None = None) -> dict:
+    return {"Id": f"f-{type_}", "Type": type_, "Severity": 8.0, "Resource": resource,
+            "Service": {"Action": action or {}}}
+
+
+def _kinds(raw: dict) -> set[tuple[str, str]]:
+    return {(r.kind, r.id) for r in normalize_guardduty(raw).resources}
+
+
+S3_EXFIL = _gd("Exfiltration:S3/AnomalousBehavior", {
+    "ResourceType": "S3Bucket",
+    "S3BucketDetails": [{"Name": "payroll-exports", "Arn": "arn:aws:s3:::payroll-exports", "Type": "Destination"}],
+    "AccessKeyDetails": {"AccessKeyId": "ASIAS3EXFIL", "UserName": "etl-role", "UserType": "AssumedRole"},
+}, {"ActionType": "AWS_API_CALL",
+    "AwsApiCallAction": {"Api": "GetObject", "RemoteIpDetails": {"IpAddressV4": "203.0.113.9"}}})
+
+
+def test_an_s3_finding_contains_the_principal_and_keeps_the_bucket_as_evidence() -> None:
+    assert _kinds(S3_EXFIL) == {("aws.s3.bucket", "payroll-exports"),
+                                ("aws.sts.temporary_credentials", "ASIAS3EXFIL"),
+                                ("aws.iam.role", "etl-role")}
+    assert _planned(S3_EXFIL) == [("block_ip", "203.0.113.9"), ("revoke_role_sessions", "etl-role")]
+
+
+EKS_EXEC = _gd("Execution:Kubernetes/ExecInKubeSystemPod", {
+    "ResourceType": "EKSCluster",
+    "EksClusterDetails": {"Name": "prod-eks", "Arn": "arn:aws:eks:us-east-1:1:cluster/prod-eks"},
+    "KubernetesDetails": {
+        "KubernetesUserDetails": {"Username": "dev-sam", "Groups": ["system:authenticated"]},
+        "KubernetesWorkloadDetails": {"Name": "coredns-7d", "Namespace": "kube-system", "Type": "pods"},
+    },
+}, {"ActionType": "KUBERNETES_API_CALL",
+    "KubernetesApiCallAction": {"Verb": "create", "RemoteIpDetails": {"IpAddressV4": "198.51.100.44"}}})
+
+
+def test_an_eks_finding_names_cluster_workload_and_user() -> None:
+    assert _kinds(EKS_EXEC) == {("aws.eks.cluster", "prod-eks"),
+                                ("aws.eks.workload", "kube-system/coredns-7d"),
+                                ("aws.eks.user", "dev-sam")}
+    # The Kubernetes API client's address is the remote IP; nothing in AWS is a
+    # containment target for a pod, so the plan is the block alone.
+    assert _planned(EKS_EXEC) == [("block_ip", "198.51.100.44")]
+
+
+ECS_RUNTIME = _gd("CryptoCurrency:Runtime/BitcoinTool.B", {
+    "ResourceType": "ECSCluster",
+    "EcsClusterDetails": {"Name": "payments", "Arn": "arn:aws:ecs:us-east-1:1:cluster/payments",
+                          "TaskDetails": {"Arn": "arn:aws:ecs:us-east-1:1:task/payments/abc123",
+                                          "DefinitionArn": "arn:aws:ecs:us-east-1:1:task-definition/api:7"}},
+    "ContainerDetails": {"Id": "c0ffee", "Name": "api", "Image": "123.dkr.ecr.us-east-1.amazonaws.com/api:7"},
+}, {"ActionType": "NETWORK_CONNECTION",
+    "NetworkConnectionAction": {"ConnectionDirection": "OUTBOUND", "RemoteIpDetails": {"IpAddressV4": "192.0.2.77"}}})
+
+
+def test_an_ecs_runtime_finding_records_the_task_and_blocks_the_far_end() -> None:
+    kinds = _kinds(ECS_RUNTIME)
+    assert ("aws.ecs.task", "arn:aws:ecs:us-east-1:1:task/payments/abc123") in kinds
+    assert ("aws.container", "c0ffee") in kinds
+    assert _planned(ECS_RUNTIME) == [("block_ip", "192.0.2.77")]
+
+
+LAMBDA_C2 = _gd("Backdoor:Lambda/C&CActivity.B", {
+    "ResourceType": "Lambda",
+    "LambdaDetails": {"FunctionName": "resize-images", "FunctionArn": "arn:aws:lambda:us-east-1:1:function:resize-images",
+                      "Role": "arn:aws:iam::1:role/service-role/resize-images-role"},
+})
+
+
+def test_a_lambda_finding_revokes_its_execution_roles_sessions() -> None:
+    assert _kinds(LAMBDA_C2) == {("aws.lambda.function", "resize-images"),
+                                 ("aws.iam.role", "resize-images-role")}   # path stripped from the ARN
+    assert _planned(LAMBDA_C2) == [("revoke_role_sessions", "resize-images-role")]
+
+
+def test_a_role_named_twice_is_planned_once() -> None:
+    """The acting credentials and a Lambda's execution role can be the same role."""
+    raw = _gd("Backdoor:Lambda/C&CActivity.B", {
+        "ResourceType": "Lambda",
+        "LambdaDetails": {"FunctionName": "f", "Role": "arn:aws:iam::1:role/shared"},
+        "AccessKeyDetails": {"AccessKeyId": "ASIASHARED", "UserName": "shared", "UserType": "AssumedRole"},
+    })
+    assert [cls for cls, _ in _planned(raw)].count("revoke_role_sessions") == 1
+
+
+def test_a_finding_with_no_known_detail_block_plans_nothing() -> None:
+    raw = _gd("Discovery:RDS/MaliciousIPCaller", {"ResourceType": "RDSDBInstance",
+                                                   "RdsDbInstanceDetails": {"DbInstanceIdentifier": "db-1"}})
+    assert normalize_guardduty(raw).resources == [] and _planned(raw) == []

@@ -56,10 +56,19 @@ class ApiCallAction(BaseModel):
     RemoteIpDetails: Optional[RemoteIp] = None
 
 
+class RemoteEndpointAction(BaseModel):
+    """NetworkConnectionAction and KubernetesApiCallAction: both name the far
+    end of the activity in RemoteIpDetails."""
+    model_config = ConfigDict(extra="allow")
+    RemoteIpDetails: Optional[RemoteIp] = None
+
+
 class FindingAction(BaseModel):
     model_config = ConfigDict(extra="allow")
     ActionType: Optional[str] = None
     AwsApiCallAction: Optional[ApiCallAction] = None
+    NetworkConnectionAction: Optional[RemoteEndpointAction] = None
+    KubernetesApiCallAction: Optional[RemoteEndpointAction] = None
 
 
 class ServiceInfo(BaseModel):
@@ -91,6 +100,13 @@ class ResourceBlock(BaseModel):
     AccessKeyDetails: Optional[AccessKey] = None
     InstanceDetails: Optional[InstanceInfo] = None
     S3BucketDetails: Optional[list[dict[str, Any]]] = None
+    # Kept as plain dicts: GuardDuty adds members often, and only a few fields
+    # of each are read (see _workload_resources).
+    EksClusterDetails: Optional[dict[str, Any]] = None
+    KubernetesDetails: Optional[dict[str, Any]] = None
+    EcsClusterDetails: Optional[dict[str, Any]] = None
+    ContainerDetails: Optional[dict[str, Any]] = None
+    LambdaDetails: Optional[dict[str, Any]] = None
 
 
 class GuardDutyFinding(BaseModel):
@@ -113,8 +129,11 @@ class GuardDutyFinding(BaseModel):
     @property
     def remote_ip(self) -> Optional[str]:
         act = self.Service.Action
-        if act and act.AwsApiCallAction and act.AwsApiCallAction.RemoteIpDetails:
-            return act.AwsApiCallAction.RemoteIpDetails.IpAddressV4
+        if not act:
+            return None
+        for part in (act.AwsApiCallAction, act.KubernetesApiCallAction, act.NetworkConnectionAction):
+            if part and part.RemoteIpDetails and part.RemoteIpDetails.IpAddressV4:
+                return part.RemoteIpDetails.IpAddressV4
         return None
 
 
@@ -192,18 +211,99 @@ def _pascal_keys(obj: Any) -> Any:
     return obj
 
 
+def _role_name(role_arn: str) -> str:
+    """arn:aws:iam::123456789012:role/path/name -> name."""
+    if ":role/" not in role_arn:
+        return ""
+    return role_arn.split(":role/", 1)[1].rsplit("/", 1)[-1]
+
+
+def _workload_resources(res: "ResourceBlock") -> list[ResourceRef]:
+    """S3, EKS, ECS, container and Lambda findings.
+
+    Recognised by the detail block GuardDuty attaches, not by ResourceType,
+    whose values the API reference does not enumerate. These kinds are mostly
+    evidence: what was touched, where, and by which workload. The one that
+    carries a containment target is a Lambda function's execution role, whose
+    sessions can be revoked exactly like any other role's. Stopping an ECS
+    task or throttling a function would need new, separately granted actions,
+    so here they are recorded and left to a person.
+    """
+    out: list[ResourceRef] = []
+    for bucket in res.S3BucketDetails or []:
+        if bucket.get("Name"):
+            out.append(ResourceRef(kind="aws.s3.bucket", id=bucket["Name"], attributes={
+                "arn": bucket.get("Arn") or "", "bucket_role": bucket.get("Type") or ""}))
+
+    eks = res.EksClusterDetails or {}
+    if eks.get("Name"):
+        out.append(ResourceRef(kind="aws.eks.cluster", id=eks["Name"],
+                               attributes={"arn": eks.get("Arn") or ""}))
+    k8s = res.KubernetesDetails or {}
+    workload = k8s.get("KubernetesWorkloadDetails") or {}
+    if workload.get("Name"):
+        ns = workload.get("Namespace") or "default"
+        out.append(ResourceRef(kind="aws.eks.workload", id=f"{ns}/{workload['Name']}", attributes={
+            "namespace": ns, "name": workload["Name"], "workload_type": workload.get("Type") or "",
+            "service_account": workload.get("ServiceAccountName") or "",
+            "cluster": eks.get("Name") or ""}))
+    k8s_user = k8s.get("KubernetesUserDetails") or {}
+    if k8s_user.get("Username"):
+        out.append(ResourceRef(kind="aws.eks.user", id=k8s_user["Username"], attributes={
+            "cluster": eks.get("Name") or "", "groups": ",".join(k8s_user.get("Groups") or [])}))
+
+    ecs = res.EcsClusterDetails or {}
+    task = ecs.get("TaskDetails") or {}
+    if task.get("Arn"):
+        out.append(ResourceRef(kind="aws.ecs.task", id=task["Arn"], attributes={
+            "cluster": ecs.get("Name") or ecs.get("Arn") or "",
+            "task_definition": task.get("DefinitionArn") or "",
+            "started_by": task.get("StartedBy") or ""}))
+    elif ecs.get("Name"):
+        out.append(ResourceRef(kind="aws.ecs.cluster", id=ecs["Name"],
+                               attributes={"arn": ecs.get("Arn") or ""}))
+
+    container = res.ContainerDetails or {}
+    if container.get("Id") or container.get("Name"):
+        out.append(ResourceRef(kind="aws.container", id=container.get("Id") or container["Name"],
+                               attributes={"image": container.get("Image") or "",
+                                           "name": container.get("Name") or ""}))
+
+    fn = res.LambdaDetails or {}
+    if fn.get("FunctionName"):
+        out.append(ResourceRef(kind="aws.lambda.function", id=fn["FunctionName"], attributes={
+            "arn": fn.get("FunctionArn") or "", "version": fn.get("FunctionVersion") or "",
+            "execution_role": fn.get("Role") or ""}))
+        role = _role_name(fn.get("Role") or "")
+        if role:
+            out.append(ResourceRef(kind="aws.iam.role", id=role,
+                                   attributes={"via": "lambda_execution_role",
+                                               "function": fn["FunctionName"]}))
+    return out
+
+
 def normalize_guardduty(payload: dict) -> Finding:
     gd = GuardDutyFinding.model_validate(_pascal_keys(payload))
     resources: list[ResourceRef] = []
     res = gd.Resource
     rtype = (res.ResourceType or "").lower()
 
-    if rtype == "accesskey" and res.AccessKeyDetails:
+    # The acting credentials, whatever the resource type: an S3 or EKS finding
+    # names the principal that touched the bucket or cluster in the same block.
+    if res.AccessKeyDetails and (rtype == "accesskey" or res.AccessKeyDetails.AccessKeyId
+                                 or res.AccessKeyDetails.UserName):
         resources.extend(_credential_resources(res.AccessKeyDetails))
-    elif rtype == "instance" and res.InstanceDetails and res.InstanceDetails.InstanceId:
+    if rtype == "instance" and res.InstanceDetails and res.InstanceDetails.InstanceId:
         resources.append(ResourceRef(
             kind="aws.ec2.instance", id=res.InstanceDetails.InstanceId, attributes={},
         ))
+    resources.extend(_workload_resources(res))
+    # One resource per (kind, id): a Lambda's execution role may also be the
+    # role named in the acting credentials.
+    unique: dict[tuple[str, str], ResourceRef] = {}
+    for r in resources:
+        unique.setdefault((r.kind, r.id), r)
+    resources = list(unique.values())
 
     return Finding(
         provider=PROVIDER,
@@ -264,7 +364,8 @@ def plan_aws_actions(finding: Finding) -> list[ProposedAction]:
         actions.append(ProposedAction(
             provider=PROVIDER, action_class=ActionClass.BLOCK_IP,
             target=finding.remote_ip,
-            rationale="Block the remote IP observed driving the malicious API activity.",
+            rationale="Block the remote IP named in the finding: the caller of the API, the far "
+                      "end of the network connection, or the client of the Kubernetes API.",
         ))
 
     return actions
