@@ -2,7 +2,7 @@
 # built by build_state.py. KRONAGENT_DEMO refuses every write before any
 # handler runs; with no live source configured, the agent loop stays off and
 # only the console serves. Deploy from this directory (see README.md).
-FROM ghcr.io/aditya-galaxy/kronagent:0.2.2
+FROM ghcr.io/aditya-galaxy/kronagent:0.2.3
 
 COPY --chown=kronagent:kronagent state/ /app/demo-state/
 
