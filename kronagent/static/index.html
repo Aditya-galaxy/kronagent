@@ -4,19 +4,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Kronagent Analyst Console</title>
-    <!-- Google Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+    <div class="grain" aria-hidden="true"></div>
     <div class="app-container">
         <!-- Sidebar Navigation -->
         <aside class="sidebar">
             <div class="logo">
-                <span class="logo-shield">🛡️</span>
-                <span class="logo-text">KRONAGENT</span>
+                <span class="logo-mark" aria-hidden="true"></span>
+                <span class="logo-text">Kronagent</span>
             </div>
             <!-- Tenant Selector Dropdown -->
             <div class="tenant-selector-container">
@@ -29,17 +26,17 @@
             </div>
             <nav class="nav-menu">
                 <button class="nav-item active" data-tab="overview">
-                    <span class="nav-icon">📊</span> <span class="nav-label">Overview</span>
+                    <span class="nav-index" aria-hidden="true">01</span> <span class="nav-label">Overview</span>
                 </button>
                 <button class="nav-item" data-tab="queue">
-                    <span class="nav-icon">⏳</span> <span class="nav-label">Approval Queue</span>
+                    <span class="nav-index" aria-hidden="true">02</span> <span class="nav-label">Approval Queue</span>
                     <span class="badge pending-count-badge" id="nav-pending-badge">0</span>
                 </button>
                 <button class="nav-item" data-tab="audit">
-                    <span class="nav-icon">📜</span> <span class="nav-label">Audit Explorer</span>
+                    <span class="nav-index" aria-hidden="true">03</span> <span class="nav-label">Audit Explorer</span>
                 </button>
                 <button class="nav-item" data-tab="allowlist">
-                    <span class="nav-icon">⚙️</span> <span class="nav-label">Allowlist Policy</span>
+                    <span class="nav-index" aria-hidden="true">04</span> <span class="nav-label">Allowlist Policy</span>
                 </button>
             </nav>
             <!-- Operator Credentials (RBAC View Access) -->
@@ -124,7 +121,7 @@
                          needs to know the queue has stopped refusing things. -->
                     <div id="oversight-banner" style="display:none"></div>
                     <div class="empty-state" id="queue-empty-state">
-                        🎉 All caught up! No pending containment actions require human approval.
+                        All caught up. No pending containment actions require human approval.
                     </div>
                     <div class="request-list" id="queue-list"></div>
                 </div>

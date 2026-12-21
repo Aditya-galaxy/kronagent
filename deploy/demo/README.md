@@ -17,6 +17,10 @@ Kronagent work before installing anything.
 
 ## Rebuild the state
 
+The state is built locally and is not in git: `.gitignore` excludes audit
+logs and approval stores everywhere, which is right for real deployments. So
+build it before deploying from a fresh checkout.
+
 ```bash
 GEMINI_API_KEY=... python3 deploy/demo/build_state.py
 ```

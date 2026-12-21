@@ -116,6 +116,11 @@ document.addEventListener("DOMContentLoaded", () => {
         return headers;
     };
 
+    // In the public demo every write is refused by design, so the server's
+    // explanation stands on its own instead of reading as an auth failure.
+    const failureText = (prefix, data) =>
+        state.status && state.status.demo ? data.detail : `${prefix}: ${data.detail}`;
+
     // API fetches
     const fetchStatus = async () => {
         try {
@@ -312,7 +317,7 @@ document.addEventListener("DOMContentLoaded", () => {
         el.style.display = "block";
         el.className = "oversight-banner";
         el.innerHTML = h`
-            <div class="oversight-head">⚠ This approval queue may no longer be a control</div>
+            <div class="oversight-head">This approval queue may no longer be a control</div>
             <div class="oversight-stats">
                 ${stat("deny rate", (m.deny_rate * 100).toFixed(1) + "%")}
                 ${stat("decisions", m.decided)}
@@ -370,7 +375,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         
                         <div class="api-box">
                             <strong>Planned containment API operations:</strong>
-                            <ul style="margin: 8px 0 0 16px; font-size:13px; font-family:var(--font-code); color:#38bdf8;">
+                            <ul style="margin: 8px 0 0 16px; font-size:13px; font-family:var(--font-code); color:var(--accent-cyan);">
                                 ${plannedCalls}
                             </ul>
                             <p style="font-size:12px; margin-top:8px; color:var(--text-muted);">
@@ -721,7 +726,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     closeModal();
                     refreshData();
                 } else {
-                    alert(`Authentication/Authorization failed: ${data.detail}`);
+                    alert(failureText("Authentication/Authorization failed", data));
                 }
             } else if (type === "promote") {
                 const res = await fetch("/api/allowlist/promote", {
@@ -754,7 +759,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     closeModal();
                     refreshData();
                 } else {
-                    alert(`Failed to promote class: ${data.detail}`);
+                    alert(failureText("Failed to promote class", data));
                 }
             } else if (type === "reassign") {
                 const res = await fetch("/api/allowlist/reassign", {
@@ -780,7 +785,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     closeModal();
                     refreshData();
                 } else {
-                    alert(`Failed to reassign owner: ${data.detail}`);
+                    alert(failureText("Failed to reassign owner", data));
                 }
             } else if (type === "demote") {
                 const res = await fetch("/api/allowlist/demote", {
@@ -803,7 +808,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     closeModal();
                     refreshData();
                 } else {
-                    alert(`Failed to demote class: ${data.detail}`);
+                    alert(failureText("Failed to demote class", data));
                 }
             }
         } catch (error) {
