@@ -242,3 +242,24 @@ def test_stolen_session_evidence_traces_the_key_and_snapshots_the_role() -> None
     assert any("AccessKeyId='ASIA1'" in c for i in items for c in i.collection_calls)
     assert any(i.kind == "aws.iam.role.state" and i.target == "svc-backup" for i in items)
     assert all(i.read_only for i in items)
+
+
+def test_workload_findings_get_read_only_evidence_before_anything_changes() -> None:
+    from kronagent.forensics import _plan_aws_evidence
+    finding = Finding(provider="aws", finding_id="f-w", finding_type="t", severity=8.0, resources=[
+        ResourceRef(kind="aws.s3.bucket", id="payroll-exports"),
+        ResourceRef(kind="aws.eks.workload", id="kube-system/coredns-7d",
+                    attributes={"namespace": "kube-system", "name": "coredns-7d", "workload_type": "pods",
+                                "cluster": "prod-eks"}),
+        ResourceRef(kind="aws.ecs.task", id="arn:task/abc", attributes={"cluster": "payments",
+                                                                       "task_definition": "arn:td/api:7"}),
+        ResourceRef(kind="aws.lambda.function", id="resize-images"),
+    ])
+    items = _plan_aws_evidence(finding)
+    kinds = {i.kind for i in items}
+    assert {"aws.s3.bucket.state", "aws.eks.workload.state", "aws.ecs.task.state",
+            "aws.lambda.function.state"} <= kinds
+    assert all(i.read_only for i in items)
+    calls = " ".join(c for i in items for c in i.collection_calls)
+    assert "s3.get_bucket_policy(Bucket='payroll-exports')" in calls
+    assert "ecs.describe_task_definition(taskDefinition='arn:td/api:7')" in calls
