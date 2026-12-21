@@ -35,3 +35,12 @@ def test_the_release_workflow_publishes_where_they_pull_from() -> None:
     assert f"IMAGE: {IMAGE}" in workflow
     extras = re.search(r"^\s*EXTRAS:\s*(\S+)", workflow, re.M).group(1).split(",")
     assert {"aws", "bedrock", "slack"} <= set(extras)
+
+
+def test_the_demo_image_builds_on_a_release_that_has_demo_mode() -> None:
+    """The demo's Dockerfile pins a published release. It must be one that has
+    demo mode (0.2.2 or later), and it should move with the package version."""
+    dockerfile = (REPO / "deploy/demo/Dockerfile").read_text()
+    pinned = re.search(rf"^FROM {re.escape(IMAGE)}:(\S+)", dockerfile, re.M).group(1)
+    assert tuple(int(x) for x in pinned.split(".")) >= (0, 2, 2)
+    assert pinned == VERSION

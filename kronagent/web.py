@@ -17,7 +17,7 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel
 
 from fastapi import FastAPI, HTTPException, status, Request
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import Settings
@@ -57,6 +57,23 @@ if os.path.exists(STATIC_DIR):
 
 # Shared configurations
 settings = Settings.from_env()
+
+_DEMO_REFUSAL = ("This is a read-only demo on sample findings, so nothing here can be approved or "
+                 "changed. Run Kronagent in your own account to act on findings: "
+                 "https://kronagent.com/#deploy")
+
+
+@app.middleware("http")
+async def refuse_writes_in_demo(request: Request, call_next):
+    """In demo mode, refuse anything but reading, before any handler runs.
+
+    A handler-level check would not be enough: a refused approval is still
+    audited, so a public demo would grow its audit log with every click, and
+    without an operator registry the console accepts self-asserted approvals.
+    """
+    if settings.demo and request.method not in ("GET", "HEAD", "OPTIONS"):
+        return JSONResponse(status_code=403, content={"detail": _DEMO_REFUSAL})
+    return await call_next(request)
 approval_store = ApprovalStore(settings.approval_store_path)
 allowlist_store = AllowlistStore(settings.allowlist_store_path)
 audit_log = AuditLog(settings.audit_log_path)
@@ -273,8 +290,18 @@ def get_status(request: Request) -> dict[str, Any]:
     return {
         "dry_run": settings.dry_run,
         "kill_switch": settings.kill_switch,
-        "integrity_verified": verified
+        "integrity_verified": verified,
+        "demo": settings.demo,
+        "version": _package_version(),
     }
+
+
+def _package_version() -> str:
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        return version("kronagent")
+    except PackageNotFoundError:
+        return "dev"
 
 
 @app.get("/api/events/stream")
