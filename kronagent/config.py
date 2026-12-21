@@ -197,6 +197,10 @@ class Settings:
     kms_key_id: str = ""
     require_agent_signatures: bool = False
     require_view_auth: bool = False
+    # A public, read-only demonstration: the console refuses every request
+    # that would change state before any handler runs (see web.py), and says
+    # so on the page. Never set in a real deployment.
+    demo: bool = False
 
     # --- Behavioral-trajectory guard (the automatic kill switch) ---
     # Kronagent is itself an autonomous agent system holding production credentials.
@@ -294,6 +298,7 @@ class Settings:
             kms_key_id=os.getenv("KRONAGENT_KMS_KEY_ID", ""),
             require_agent_signatures=_env_bool("KRONAGENT_REQUIRE_AGENT_SIGNATURES", False),
             require_view_auth=_env_bool("KRONAGENT_REQUIRE_VIEW_AUTH", False),
+            demo=_env_bool("KRONAGENT_DEMO", False),
             trajectory_guard_enabled=_env_bool("KRONAGENT_TRAJECTORY_GUARD", True),
             trajectory_state_path=os.getenv(
                 "KRONAGENT_TRAJECTORY_STATE_PATH", state("kronagent_trajectory_halt.json")),

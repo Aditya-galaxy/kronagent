@@ -269,6 +269,11 @@ document.addEventListener("DOMContentLoaded", () => {
             elements.integrity.className = "status-indicator";
             elements.integrity.innerHTML = h`<span class="dot red"></span> LOG INTEGRITY: COMPROMISED`;
         }
+
+        document.getElementById("demo-banner").hidden = !state.status.demo;
+        if (state.status.version) {
+            document.getElementById("version-label").textContent = `v${state.status.version}`;
+        }
     };
 
     const updateMetricsUI = () => {

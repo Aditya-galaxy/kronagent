@@ -50,12 +50,17 @@
                 <button id="sidebar-auth-save" class="auth-save-btn">Apply Credentials</button>
             </div>
             <div class="sidebar-footer">
-                <span class="version-label">v1.0.0 (GA)</span>
+                <span class="version-label" id="version-label"></span>
             </div>
         </aside>
 
         <!-- Main Content Area -->
         <main class="main-content">
+            <div class="demo-banner" id="demo-banner" hidden>
+                <strong>Live demo.</strong> Sample findings, replayed through the real pipeline, with
+                triage written by the model. Read-only: buttons that would act are refused.
+                <a href="https://kronagent.com/#deploy" target="_blank" rel="noopener">Run it in your own AWS account</a>
+            </div>
             <header class="main-header">
                 <div class="header-title">
                     <h1 id="page-title">Overview</h1>
