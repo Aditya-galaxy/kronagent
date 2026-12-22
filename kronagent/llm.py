@@ -12,8 +12,8 @@ Two backends share one interface (`TriageLLM.structured`):
 
   * `GeminiTriageClient`  the Gemini API, keyed by GEMINI_API_KEY.
   * `BedrockTriageClient` Claude in Amazon Bedrock, signed with the ambient AWS
-    credentials (an ECS task role in the in-account deployment), so a
-    customer's findings never leave their own AWS account.
+    credentials (an ECS task role in the in-account deployment), so triage
+    sends a customer's findings to no model provider outside AWS.
 
 `build_triage_client()` picks one from KRONAGENT_LLM. Callers treat any error
 from `structured()` as "no model verdict" and fail towards a person.

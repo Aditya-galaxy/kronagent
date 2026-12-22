@@ -1,11 +1,12 @@
 # Run Kronagent in your AWS account
 
-*One CloudFormation stack. About fifteen minutes. Nothing leaves your account.*
+*One CloudFormation stack. About fifteen minutes. It runs inside your account.*
 
 Kronagent reads your GuardDuty findings, works out which ones are real, plans
 the containment for each, and asks you in Slack before it acts. This guide puts
-all of it inside your own AWS account: the findings, the model calls, the audit
-log and the approvals.
+it inside your own AWS account: the findings, the model calls and the audit
+log. The one part outside is Slack, if you use it: see
+[what goes to Slack](#what-goes-to-slack).
 
 It's for a team that has GuardDuty switched on but no one watching it full time.
 On the first day, Kronagent can read and plan, and nothing else.
@@ -20,8 +21,9 @@ GuardDuty → EventBridge → SQS → Kronagent (one Fargate task) ⇄ Slack
                                    └ state: encrypted EFS, kept even if you delete the stack
 ```
 
-- **Each finding explained in plain English in Slack,** with the exact
-  containment already planned. Approve or deny with one click.
+- **An approval card in Slack for each planned action,** with the reason and
+  the exact AWS calls. Approve or deny with one click. The fuller write-up of
+  each finding is in the console.
 - **No inbound ports.** Nothing on the internet can reach Kronagent. Slack is an
   outbound connection, and the console opens through AWS's own authenticated
   tunnel.
@@ -31,6 +33,19 @@ GuardDuty → EventBridge → SQS → Kronagent (one Fargate task) ⇄ Slack
   run unattended.
 - **An audit log you can verify.** Every decision is one record in a SHA-256
   hash chain on the encrypted volume.
+
+### What goes to Slack
+
+If you set the Slack parameters, each approval card sends these to your Slack
+workspace: the severity, the action type, the finding ID, the target resource
+(an instance ID, role name or IP address, for example), the rationale, the
+policy reason, the planned AWS calls, and later the decision. Reminders that an
+allowlist entry is expiring go there too, with its owner, who promoted it and
+why. The raw finding, the model's incident narrative and the audit log are not
+sent.
+
+To keep all of that in your account, leave the Slack parameters empty and
+approve in the console or with `kronagent-approve`.
 
 **Cost:** about $10–15 a month for Fargate (0.25 vCPU, 1 GB) and EFS, plus
 Bedrock tokens per finding. There's no NAT gateway or load balancer. The
