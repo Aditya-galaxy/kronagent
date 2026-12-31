@@ -668,7 +668,7 @@ demo_trajectory.py     adversarial trajectory-guard walkthrough
 testbed/               local SQS emulator (no AWS account, no Docker)
 deploy/                IAM policies, CloudFormation/Bicep/Terraform launch templates, Kubernetes Helm chart
 samples/                real-schema sample findings (AWS, Azure, Cloudflare, GCP, K8s, on-prem)
-tests/                 670 tests, offline, ~25s
+tests/                 1,167 tests, offline, about 2 min in CI
 ```
 
 ---
@@ -705,7 +705,7 @@ This is a fully functional, enterprise-ready vertical slice:
 - **Behavioral-Trajectory Guard**: A deterministic automatic kill switch over Kronagent's *own* action stream — scope-integrity enforcement (an action may only target a resource its finding implicates) plus a runaway-rate limiter that latches a platform-wide halt. The halt is **persisted**, so it survives a process restart rather than being silently released by one, and is released only by an audited, admin-gated `halt.py clear` — which a running orchestrator observes immediately, with no restart.
 - **Enterprise Isolation & Web Console**: Multi-tenant business-unit isolation with operators scoped to tenants (an operator may only read or act on tenants their registry entry grants; `*` for platform/MSSP operators), single-page Analyst Web Console (`run_console.py`), and OCSF SIEM exporter (`run_siem_export.py`).
 - **Security & Integrity**: Cryptographic agent-to-agent non-repudiation signatures, `Permission.VIEW` REST endpoint access control, target-preservation sanitization, and continuous chaos rollback validation (`run_cloud_drill.py`).
-- **Test Suite**: 670 fully offline, deterministic unit and integration tests passing cleanly.
+- **Test Suite**: 1,167 offline, deterministic unit and integration tests passing with every optional extra installed (1,135 on a core install, where the tests that need a cloud SDK are skipped).
 
 ### Live containment execution by provider
 
